@@ -78,7 +78,7 @@ class MotionLab:
         self.canvas=tk.Canvas(stage,bg="#050912",highlightthickness=0,cursor="crosshair")
         self.canvas.pack(fill="both",expand=True)
         self.canvas.bind("<Configure>",self.resize)
-        self.canvas.bind("<ButtonPress-1>",self.canvas_press); self.canvas.bind("<ButtonRelease-1>",self.canvas_release)
+        self.canvas.bind("<ButtonPress-1>",self.canvas_press); self.canvas.bind("<ButtonPress-3>",self.canvas_pan_start); self.canvas.bind("<ButtonRelease-1>",self.canvas_release); self.canvas.bind("<ButtonRelease-3>",self.canvas_release)
         self.canvas.bind("<B1-Motion>",self.canvas_drag); self.canvas.bind("<B3-Motion>",self.canvas_pan); self.canvas.bind("<MouseWheel>",self.canvas_zoom)
         bottom=tk.Frame(self.root,bg=BG); bottom.pack(fill="x",padx=20,pady=(0,10))
         self.info=tk.Label(bottom,text="READY  |  EIGHT SIMULATION ENGINES  |  LIVE PARAMETERS",bg=BG,fg=MUTED,font=("Consolas",8))
@@ -141,6 +141,8 @@ class MotionLab:
             ox,oy=self.drag_origin; self.camera_yaw+=(e.x-ox)*.008
             self.camera_pitch=max(-1.45,min(1.45,self.camera_pitch+(e.y-oy)*.008))
             self.drag_origin=(e.x,e.y)
+    def canvas_pan_start(self,e):
+        if self.mode.get()=="3D Shape Inspector": self.drag_origin=(e.x,e.y)
     def canvas_pan(self,e):
         if self.mode.get()=="3D Shape Inspector" and self.drag_origin:
             ox,oy=self.drag_origin; self.camera_x+=(e.x-ox); self.camera_y+=(e.y-oy)
