@@ -67,7 +67,7 @@ class MotionLab:
         self.canvas.pack(fill="both",expand=True)
         self.canvas.bind("<Configure>",self.resize); self.canvas.bind("<Button-1>",self.pointer)
         bottom=tk.Frame(self.root,bg=BG); bottom.pack(fill="x",padx=20,pady=(0,10))
-        self.info=tk.Label(bottom,text="READY  |  SIX SIMULATION ENGINES  |  LIVE PARAMETERS",bg=BG,fg=MUTED,font=("Consolas",8))
+        self.info=tk.Label(bottom,text="READY  |  EIGHT SIMULATION ENGINES  |  LIVE PARAMETERS",bg=BG,fg=MUTED,font=("Consolas",8))
         self.info.pack(side="left")
         tk.Label(bottom,text="PYTHON 3  •  TKINTER  •  NUMERICAL SIMULATION",bg=BG,fg="#52627e",font=("Consolas",8)).pack(side="right")
 
@@ -79,7 +79,7 @@ class MotionLab:
         self.speed_text.config(text=f"{float(v):.2f}×")
     def _bind(self):
         self.root.bind("<space>",lambda e:self.toggle()); self.root.bind("r",lambda e:self._seed())
-        for i in range(1,7): self.root.bind(str(i),lambda e,n=i:self.choose(n))
+        for i in range(1,9): self.root.bind(str(i),lambda e,n=i:self.choose(n))
         self.root.bind("<Escape>",lambda e:self.close())
     def resize(self,e):
         self.w=max(1,e.width); self.h=max(1,e.height)
