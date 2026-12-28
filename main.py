@@ -26,6 +26,8 @@ class MotionLab:
         self.speed=tk.DoubleVar(value=1.0); self.palette=tk.StringVar(value=PALETTES[0])
         self.trails=tk.BooleanVar(value=False); self.paused=False; self.running=True
         self.w=900; self.h=700; self.dots=[]; self.sparks=[]; self.stars=[]; self.gravity_center=(450,350); self.hue=0
+        self.camera_yaw=0.0; self.camera_pitch=0.0; self.camera_x=0.0; self.camera_y=0.0
+        self.auto_rotate=tk.BooleanVar(value=False); self.drag_origin=None
         self.started=time.perf_counter(); self.last=self.started; self.frames=0; self.fps=0
         self._build_ui(); self._seed(); self._bind()
         root.protocol("WM_DELETE_WINDOW",self.close); self.tick()
@@ -41,6 +43,9 @@ class MotionLab:
         self._label(side,"SIMULATION")
         self.scene_box=ttk.Combobox(side,textvariable=self.mode,values=SCENES,state="readonly")
         self.scene_box.pack(fill="x",padx=14,pady=(0,12)); self.scene_box.bind("<<ComboboxSelected>>",lambda e:self._seed())
+        camera=tk.Frame(side,bg=PANEL); camera.pack(fill="x",padx=14,pady=(0,8))
+        tk.Checkbutton(camera,text="Auto-rotate 3D camera",variable=self.auto_rotate,bg=PANEL,fg=TEXT,selectcolor="#263650",activebackground=PANEL,activeforeground=TEXT).pack(anchor="w")
+        tk.Button(camera,text="RESET 3D CAMERA",command=self.reset_camera,bg="#263650",fg=TEXT,relief="flat",bd=0,pady=6).pack(fill="x",pady=(4,0))
         self._label(side,"PARTICLE COUNT")
         self.count_text=tk.Label(side,text=str(self.count.get()),bg=PANEL,fg="#8ee8ff",font=("Consolas",10))
         self.count_text.pack(anchor="e",padx=16)
@@ -65,7 +70,9 @@ class MotionLab:
         stage.pack(side="left",fill="both",expand=True)
         self.canvas=tk.Canvas(stage,bg="#050912",highlightthickness=0,cursor="crosshair")
         self.canvas.pack(fill="both",expand=True)
-        self.canvas.bind("<Configure>",self.resize); self.canvas.bind("<Button-1>",self.pointer)
+        self.canvas.bind("<Configure>",self.resize)
+        self.canvas.bind("<ButtonPress-1>",self.canvas_press); self.canvas.bind("<ButtonRelease-1>",self.canvas_release)
+        self.canvas.bind("<B1-Motion>",self.canvas_drag)
         bottom=tk.Frame(self.root,bg=BG); bottom.pack(fill="x",padx=20,pady=(0,10))
         self.info=tk.Label(bottom,text="READY  |  EIGHT SIMULATION ENGINES  |  LIVE PARAMETERS",bg=BG,fg=MUTED,font=("Consolas",8))
         self.info.pack(side="left")
@@ -105,7 +112,21 @@ class MotionLab:
         self.hue=random.random(); self._seed()
     def toggle(self):
         self.paused=not self.paused; self.status.config(text="PAUSED" if self.paused else "RUNNING")
+    def canvas_press(self,e):
+        if self.mode.get()=="3D Starfield": self.drag_origin=(e.x,e.y)
+        else: self.pointer(e)
+    def canvas_release(self,e):
+        self.drag_origin=None
+    def canvas_drag(self,e):
+        if self.mode.get()=="3D Starfield" and self.drag_origin:
+            ox,oy=self.drag_origin; self.camera_yaw+=(e.x-ox)*.006
+            self.camera_pitch=max(-1.2,min(1.2,self.camera_pitch+(e.y-oy)*.006))
+            self.drag_origin=(e.x,e.y)
+    def reset_camera(self):
+        self.camera_yaw=0.0; self.camera_pitch=0.0; self.camera_x=0.0; self.camera_y=0.0
+        self.status.config(text="3D CAMERA RESET")
     def pointer(self,e):
+        if self.mode.get()=="3D Starfield": return
         if self.mode.get()=="Fireworks Lab": self._burst(e.x,e.y)
         elif self.mode.get()=="Gravity Sandbox": self.gravity_center=(e.x,e.y)
         else:
@@ -198,17 +219,30 @@ class MotionLab:
             if p.y<0 or p.y>self.h: p.vy*=-.92; p.y=max(0,min(self.h,p.y))
             self._draw_dot(p)
     def _step_starfield(self,dt):
-        cx,cy=self.w/2,self.h/2; focal=min(self.w,self.h)*.48
+        cx,cy=self.w/2,self.h/2; focal=min(self.w,self.h)*.58
+        if self.auto_rotate.get(): self.camera_yaw+=dt*.22
+        cyaw,syaw=math.cos(self.camera_yaw),math.sin(self.camera_yaw)
+        cp,sp=math.cos(self.camera_pitch),math.sin(self.camera_pitch)
         for i,(sx,sy,z) in enumerate(self.stars):
-            z-=dt*.42
+            old_z=z; z-=dt*.52
             if z<=.025:
-                sx=random.uniform(-1,1); sy=random.uniform(-1,1); z=1.0
-            x=cx+sx*focal/z; y=cy+sy*focal/z
+                sx=random.uniform(-1,1); sy=random.uniform(-1,1); z=1.0; old_z=z
+            rx=sx*cyaw-self.camera_x
+            rz=sx*syaw
+            ry=sy*cp-rz*sp-self.camera_y
+            depth=max(.025,z+rz*.22)
+            vertical=sy*sp+rz*cp
+            x=cx+rx*focal/depth; y=cy+vertical*focal/depth
             if 0<=x<self.w and 0<=y<self.h:
-                radius=max(.5,3.2*(1-z)); shade=1-z
-                c=colour(self._hue(shade),.25,.35+shade*.65)
+                radius=max(.55,3.8*(1-z))
+                shade=max(0,min(1,1-z)); c=colour(self._hue(shade),.22,.38+shade*.62)
+                if z<.78:
+                    tail_x=cx+rx*focal/max(.025,depth+dt*.52)
+                    tail_y=cy+vertical*focal/max(.025,depth+dt*.52)
+                    self.canvas.create_line(tail_x,tail_y,x,y,fill=c,width=max(1,int(radius)))
                 self.canvas.create_oval(x-radius,y-radius,x+radius,y+radius,fill=c,outline="")
             self.stars[i]=(sx,sy,z)
+        self.canvas.create_text(18,self.h-18,anchor="sw",text="DRAG TO LOOK  •  AUTO-ROTATE AVAILABLE  •  RESET CAMERA",fill="#8292ad",font=("Consolas",8))
     def tick(self):
         if not self.running: return
         now=time.perf_counter(); dt=min(now-self.last,.04); self.last=now; t=now-self.started
