@@ -6,7 +6,7 @@ from dataclasses import dataclass, asdict
 from pathlib import Path
 
 BG="#080d18"; PANEL="#101a2b"; TEXT="#e7efff"; MUTED="#8292ad"; TAU=math.tau
-SCENES=("Particle Network","Orbital System","Fireworks Lab","Flow Field","Boids Flocking","Wave Interference")
+SCENES=("Particle Network","Orbital System","Fireworks Lab","Flow Field","Boids Flocking","Wave Interference","Gravity Sandbox","3D Starfield")
 PALETTES=("Aurora","Spectrum","Ember","Ice")
 
 def colour(h,s=.8,v=1):
@@ -25,7 +25,7 @@ class MotionLab:
         self.mode=tk.StringVar(value=SCENES[0]); self.count=tk.IntVar(value=115)
         self.speed=tk.DoubleVar(value=1.0); self.palette=tk.StringVar(value=PALETTES[0])
         self.trails=tk.BooleanVar(value=False); self.paused=False; self.running=True
-        self.w=900; self.h=700; self.dots=[]; self.sparks=[]; self.hue=0
+        self.w=900; self.h=700; self.dots=[]; self.sparks=[]; self.stars=[]; self.gravity_center=(450,350); self.hue=0
         self.started=time.perf_counter(); self.last=self.started; self.frames=0; self.fps=0
         self._build_ui(); self._seed(); self._bind()
         root.protocol("WM_DELETE_WINDOW",self.close); self.tick()
@@ -60,7 +60,7 @@ class MotionLab:
                          ("SAVE PRESET",self.save_preset),("LOAD PRESET",self.load_preset)):
             tk.Button(side,text=label,command=fn,bg="#1c2b43",fg=TEXT,activebackground="#2b4264",
                       activeforeground="white",relief="flat",bd=0,pady=9,font=("Segoe UI",9,"bold")).pack(fill="x",padx=14,pady=3)
-        tk.Label(side,text="SHORTCUTS\nSpace  Pause / resume\nR  Rebuild scene\nClick  Add impulse / burst\n1–6  Switch simulation\nEsc  Exit",justify="left",bg=PANEL,fg=MUTED,font=("Consolas",8)).pack(anchor="w",padx=16,pady=(14,8))
+        tk.Label(side,text="SHORTCUTS\nSpace  Pause / resume\nR  Rebuild scene\nClick  Set gravity / burst\n1–8  Switch simulation\nEsc  Exit",justify="left",bg=PANEL,fg=MUTED,font=("Consolas",8)).pack(anchor="w",padx=16,pady=(14,8))
         stage=tk.Frame(body,bg="#050912",highlightbackground="#243650",highlightthickness=1)
         stage.pack(side="left",fill="both",expand=True)
         self.canvas=tk.Canvas(stage,bg="#050912",highlightthickness=0,cursor="crosshair")
@@ -91,6 +91,13 @@ class MotionLab:
         for _ in range(self.count.get()):
             a=random.random()*TAU; v=random.uniform(.3,1.7)
             self.dots.append(Dot(random.uniform(0,self.w),random.uniform(0,self.h),math.cos(a)*v,math.sin(a)*v,random.random(),1,random.uniform(1.3,3)))
+        if self.mode.get()=="Gravity Sandbox":
+            cx,cy=self.w/2,self.h/2
+            for q in self.dots:
+                dx=q.x-cx; dy=q.y-cy; r=max(35,math.hypot(dx,dy)); v=math.sqrt(5200/r)
+                q.vx=-dy/r*v; q.vy=dx/r*v
+            self.gravity_center=(cx,cy)
+        self.stars=[(random.uniform(-1,1),random.uniform(-1,1),random.uniform(.04,1)) for _ in range(max(180,self.count.get()*2))]
         self.status.config(text="SCENE RESET")
     def randomise(self):
         self.hue=random.random(); self._seed()
@@ -98,6 +105,7 @@ class MotionLab:
         self.paused=not self.paused; self.status.config(text="PAUSED" if self.paused else "RUNNING")
     def pointer(self,e):
         if self.mode.get()=="Fireworks Lab": self._burst(e.x,e.y)
+        elif self.mode.get()=="Gravity Sandbox": self.gravity_center=(e.x,e.y)
         else:
             for p in self.dots:
                 dx=p.x-e.x; dy=p.y-e.y; d=max(20,math.hypot(dx,dy))
@@ -176,6 +184,29 @@ class MotionLab:
                 y=self.h/2+math.sin(x*.012+t*(.7+i*.13)+i)*self.h*(.06+i*.025)+math.sin(x*.025-t*.8+i)*18
                 pts.extend((x,y))
             self.canvas.create_line(*pts,fill=colour(self._hue(i/5),.75,.9),width=2,smooth=True)
+    def _step_gravity(self,dt):
+        cx,cy=self.gravity_center
+        self.canvas.create_oval(cx-7,cy-7,cx+7,cy+7,fill="#ffe3a1",outline="")
+        for p in self.dots:
+            dx=cx-p.x; dy=cy-p.y; r2=max(500,dx*dx+dy*dy); inv=1/math.sqrt(r2)
+            force=9500/r2
+            p.vx+=dx*inv*force*dt*60; p.vy+=dy*inv*force*dt*60
+            p.x+=p.vx*dt*60; p.y+=p.vy*dt*60
+            if p.x<0 or p.x>self.w: p.vx*=-.92; p.x=max(0,min(self.w,p.x))
+            if p.y<0 or p.y>self.h: p.vy*=-.92; p.y=max(0,min(self.h,p.y))
+            self._draw_dot(p)
+    def _step_starfield(self,dt):
+        cx,cy=self.w/2,self.h/2; focal=min(self.w,self.h)*.48
+        for i,(sx,sy,z) in enumerate(self.stars):
+            z-=dt*.42
+            if z<=.025:
+                sx=random.uniform(-1,1); sy=random.uniform(-1,1); z=1.0
+            x=cx+sx*focal/z; y=cy+sy*focal/z
+            if 0<=x<self.w and 0<=y<self.h:
+                radius=max(.5,3.2*(1-z)); shade=1-z
+                c=colour(self._hue(shade),.25,.35+shade*.65)
+                self.canvas.create_oval(x-radius,y-radius,x+radius,y+radius,fill=c,outline="")
+            self.stars[i]=(sx,sy,z)
     def tick(self):
         if not self.running: return
         now=time.perf_counter(); dt=min(now-self.last,.04); self.last=now; t=now-self.started
@@ -190,6 +221,8 @@ class MotionLab:
             elif mode=="Fireworks Lab": self._step_fireworks(scale)
             elif mode=="Flow Field": self._step_flow(scale,t*self.speed.get())
             elif mode=="Boids Flocking": self._step_boids(scale)
+            elif mode=="Gravity Sandbox": self._step_gravity(scale)
+            elif mode=="3D Starfield": self._step_starfield(scale)
             else: self._step_waves(t*self.speed.get())
         self.canvas.create_rectangle(8,8,230,42,fill="#0a1220",outline="#23344d")
         self.canvas.create_text(18,16,anchor="nw",text=self.mode.get().upper(),fill=TEXT,font=("Consolas",9,"bold"))
