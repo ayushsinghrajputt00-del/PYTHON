@@ -1,56 +1,39 @@
-# Random Motion Studio
+# MotionLab Pro
 
-A real-time generative animation playground built with Python, Tkinter, and the standard library. Four animated scenes combine randomised motion, colour and particle behaviour.
+An interactive generative-art and numerical simulation studio built with Python and Tkinter. MotionLab Pro includes six live simulation engines and a desktop control deck.
 
-## Scenes
+## Simulation engines
+| Mode | What it demonstrates |
+|---|---|
+| Particle Network | Proximity detection, particle motion and dynamic graph edges |
+| Orbital System | Parametric motion and elliptical orbital paths |
+| Fireworks Lab | Particle emitters, velocity, gravity and particle lifetime |
+| Flow Field | Trigonometric vector fields and continuous particle advection |
+| Boids Flocking | Local-neighbour alignment, cohesion-like motion and separation |
+| Wave Interference | Superposition-style animated sine waves |
 
-| Key | Scene | Description |
-|---|---|---|
-| 1 | Particle Field | Moving particles connect when they pass close to one another. |
-| 2 | Orbital Dance | Orbiting bodies follow layered elliptical paths. |
-| 3 | Fireworks | Random bursts run continuously; click to create a burst at the pointer. |
-| 4 | Flow Field | Particles follow a changing trigonometric vector field and leave trails. |
+## Live controls
+- Change simulation mode from the control deck or press 1–6.
+- Adjust particle count and simulation speed while the app is running.
+- Switch between Aurora, Spectrum, Ember and Ice palettes.
+- Toggle persistent trails.
+- Click the simulation area to add a burst in Fireworks Lab or apply an impulse to agents in other modes.
+- Pause/resume, rebuild, and randomise the scene.
+- Save and load settings as portable JSON presets.
+- Export the current canvas frame as a PostScript (.ps) image.
 
-## Controls
-
-- 1–4: switch scenes
-- Space: pause / resume
-- R: regenerate the random particle layout
-- Mouse click: launch a firework
-- C: clear active particles and fireworks
-- Esc: exit
+## Run on Windows
+```powershell
+python main.py
+```
 
 ## Requirements
-
-- Python 3.10 or newer
+- Python 3.10+
 - Tkinter (included with standard Windows Python distributions)
-
-No third-party packages are required.
-
-## Run
-
-    git clone https://github.com/ayushsinghrajputt00-del/PYTHON.git
-    cd PYTHON
-    python main.py
-
-On Windows, you can also run: py main.py
-
-## Project structure
-
-    PYTHON/
-    ├── main.py
-    ├── README.md
-    ├── requirements.txt
-    └── .gitignore
+- No third-party packages or network connection required
 
 ## Concepts demonstrated
+Object-oriented design, event-driven GUI programming, delta-time animation, vector arithmetic, trigonometry, local-neighbour simulation, particle systems, JSON persistence and file export.
 
-- Object-oriented programming and dataclasses
-- Event-driven GUI programming with Tkinter
-- Animation loops using after()
-- Delta-time movement
-- Random number generation
-- Trigonometry and vector fields
-- Particle systems, simple physics and colour generation
-
-This is a self-contained learning project. It needs no network access, external assets, API keys or paid services.
+## Hardware notes
+The app uses the Python standard library and is designed to remain lightweight. Reduce particle count if the Particle Network or Boids mode becomes slow on lower-power hardware.
