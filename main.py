@@ -79,7 +79,9 @@ class MotionLab:
         self.speed_text.config(text=f"{float(v):.2f}×")
     def _bind(self):
         self.root.bind("<space>",lambda e:self.toggle()); self.root.bind("r",lambda e:self._seed())
-        for i in range(1,9): self.root.bind(str(i),lambda e,n=i:self.choose(n))
+        for i in range(1,9):
+            self.root.bind_all(f"<KeyPress-{i}>",lambda e,n=i:self.choose(n))
+            self.root.bind_all(f"<KeyPress-KP_{i}>",lambda e,n=i:self.choose(n))
         self.root.bind("<Escape>",lambda e:self.close())
     def resize(self,e):
         self.w=max(1,e.width); self.h=max(1,e.height)
