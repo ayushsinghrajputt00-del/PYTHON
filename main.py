@@ -1,219 +1,226 @@
-"""Random Motion Studio — generative animation playground.
-Run with: python main.py
-Requires only Python's standard library and Tkinter.
-"""
+"""MotionLab Pro: interactive generative-art and particle simulation studio."""
 from __future__ import annotations
-import colorsys, math, random, time, tkinter as tk
-from dataclasses import dataclass
+import colorsys, json, math, random, time, tkinter as tk
+from tkinter import ttk, filedialog, messagebox
+from dataclasses import dataclass, asdict
+from pathlib import Path
 
-WIDTH, HEIGHT = 1100, 720
-BG = "#080b14"
-TAU = math.tau
+BG="#080d18"; PANEL="#101a2b"; TEXT="#e7efff"; MUTED="#8292ad"; TAU=math.tau
+SCENES=("Particle Network","Orbital System","Fireworks Lab","Flow Field","Boids Flocking","Wave Interference")
+PALETTES=("Aurora","Spectrum","Ember","Ice")
 
-def hue_color(hue: float, saturation: float = .78, value: float = 1.0) -> str:
-    r, g, b = colorsys.hsv_to_rgb(hue % 1.0, saturation, value)
+def colour(h,s=.8,v=1):
+    r,g,b=colorsys.hsv_to_rgb(h%1,s,v)
     return f"#{int(r*255):02x}{int(g*255):02x}{int(b*255):02x}"
 
 @dataclass
-class Particle:
-    x: float
-    y: float
-    vx: float
-    vy: float
-    radius: float
-    hue: float
-    life: float = 1.0
+class Dot:
+    x:float; y:float; vx:float; vy:float; hue:float
+    life:float=1.0; size:float=2.0
 
-class RandomMotionStudio:
-    def __init__(self, root: tk.Tk) -> None:
-        self.root = root
-        root.title("Random Motion Studio | Python Generative Art")
-        root.geometry(f"{WIDTH}x{HEIGHT}")
-        root.minsize(760, 520)
-        root.configure(bg=BG)
-        self.canvas = tk.Canvas(root, bg=BG, highlightthickness=0, cursor="crosshair")
-        self.canvas.pack(fill="both", expand=True)
-        self.width, self.height = WIDTH, HEIGHT
-        self.center_x, self.center_y = WIDTH/2, HEIGHT/2
-        self.mode, self.paused, self.running = 1, False, True
-        self.particles: list[Particle] = []
-        self.fireworks: list[list[Particle]] = []
-        self.stars: list[tuple[float,float,float,float]] = []
-        self.start_time = self.last_time = time.perf_counter()
-        self.hue_shift = 0.0
-        self._seed_stars()
-        self._seed_particles(145)
-        self._bind_controls()
-        root.protocol("WM_DELETE_WINDOW", self.close)
-        self.animate()
+class MotionLab:
+    def __init__(self,root):
+        self.root=root; root.title("MotionLab Pro | Generative Simulation Studio")
+        root.geometry("1280x820"); root.minsize(920,620); root.configure(bg=BG)
+        self.mode=tk.StringVar(value=SCENES[0]); self.count=tk.IntVar(value=115)
+        self.speed=tk.DoubleVar(value=1.0); self.palette=tk.StringVar(value=PALETTES[0])
+        self.trails=tk.BooleanVar(value=False); self.paused=False; self.running=True
+        self.w=900; self.h=700; self.dots=[]; self.sparks=[]; self.hue=0
+        self.started=time.perf_counter(); self.last=self.started; self.frames=0; self.fps=0
+        self._build_ui(); self._seed(); self._bind()
+        root.protocol("WM_DELETE_WINDOW",self.close); self.tick()
 
-    def _bind_controls(self) -> None:
-        for key in "1234":
-            self.root.bind(key, lambda _e, k=int(key): self.set_mode(k))
-        self.root.bind("<space>", self.toggle_pause)
-        self.root.bind("r", self.regenerate)
-        self.root.bind("R", self.regenerate)
-        self.root.bind("c", self.clear_effects)
-        self.root.bind("C", self.clear_effects)
-        self.root.bind("<Escape>", lambda _e: self.close())
-        self.canvas.bind("<Button-1>", self.pointer_firework)
-        self.canvas.bind("<Configure>", self.resize)
+    def _build_ui(self):
+        top=tk.Frame(self.root,bg=BG); top.pack(fill="x",padx=18,pady=(14,8))
+        tk.Label(top,text="MOTIONLAB",bg=BG,fg=TEXT,font=("Segoe UI",21,"bold")).pack(side="left")
+        tk.Label(top,text="PRO  /  GENERATIVE SIMULATION STUDIO",bg=BG,fg=MUTED,font=("Consolas",9)).pack(side="left",padx=16,pady=(9,0))
+        self.status=tk.Label(top,text="INITIALISING",bg=BG,fg="#70e1c1",font=("Consolas",9)); self.status.pack(side="right",pady=8)
+        body=tk.Frame(self.root,bg=BG); body.pack(fill="both",expand=True,padx=18,pady=(0,14))
+        side=tk.Frame(body,bg=PANEL,width=245); side.pack(side="left",fill="y",padx=(0,12)); side.pack_propagate(False)
+        tk.Label(side,text="CONTROL DECK",bg=PANEL,fg=TEXT,font=("Segoe UI",11,"bold")).pack(anchor="w",padx=16,pady=(17,12))
+        self._label(side,"SIMULATION")
+        self.scene_box=ttk.Combobox(side,textvariable=self.mode,values=SCENES,state="readonly")
+        self.scene_box.pack(fill="x",padx=14,pady=(0,12)); self.scene_box.bind("<<ComboboxSelected>>",lambda e:self._seed())
+        self._label(side,"PARTICLE COUNT")
+        self.count_text=tk.Label(side,text=str(self.count.get()),bg=PANEL,fg="#8ee8ff",font=("Consolas",10))
+        self.count_text.pack(anchor="e",padx=16)
+        tk.Scale(side,from_=20,to=260,resolution=5,orient="horizontal",variable=self.count,command=self._count_changed,
+                 bg=PANEL,fg=TEXT,troughcolor="#263650",highlightthickness=0,showvalue=False).pack(fill="x",padx=12)
+        self._label(side,"SIMULATION SPEED")
+        self.speed_text=tk.Label(side,text="1.00×",bg=PANEL,fg="#8ee8ff",font=("Consolas",10)); self.speed_text.pack(anchor="e",padx=16)
+        tk.Scale(side,from_=.2,to=2.5,resolution=.05,orient="horizontal",variable=self.speed,command=self._speed_changed,
+                 bg=PANEL,fg=TEXT,troughcolor="#263650",highlightthickness=0,showvalue=False).pack(fill="x",padx=12)
+        self._label(side,"COLOUR PALETTE")
+        ttk.Combobox(side,textvariable=self.palette,values=PALETTES,state="readonly").pack(fill="x",padx=14,pady=(0,10))
+        tk.Checkbutton(side,text="Persistent trails",variable=self.trails,bg=PANEL,fg=TEXT,
+                       selectcolor="#263650",activebackground=PANEL,activeforeground=TEXT).pack(anchor="w",padx=14,pady=5)
+        tk.Frame(side,bg="#263650",height=1).pack(fill="x",padx=14,pady=12)
+        for label,fn in (("▶  PLAY / PAUSE",self.toggle),("↻  REBUILD SCENE",self._seed),
+                         ("✦  RANDOMISE",self.randomise),("▣  EXPORT FRAME",self.export),
+                         ("SAVE PRESET",self.save_preset),("LOAD PRESET",self.load_preset)):
+            tk.Button(side,text=label,command=fn,bg="#1c2b43",fg=TEXT,activebackground="#2b4264",
+                      activeforeground="white",relief="flat",bd=0,pady=9,font=("Segoe UI",9,"bold")).pack(fill="x",padx=14,pady=3)
+        tk.Label(side,text="SHORTCUTS\nSpace  Pause / resume\nR  Rebuild scene\nClick  Add impulse / burst\n1–6  Switch simulation\nEsc  Exit",justify="left",bg=PANEL,fg=MUTED,font=("Consolas",8)).pack(anchor="w",padx=16,pady=(14,8))
+        stage=tk.Frame(body,bg="#050912",highlightbackground="#243650",highlightthickness=1)
+        stage.pack(side="left",fill="both",expand=True)
+        self.canvas=tk.Canvas(stage,bg="#050912",highlightthickness=0,cursor="crosshair")
+        self.canvas.pack(fill="both",expand=True)
+        self.canvas.bind("<Configure>",self.resize); self.canvas.bind("<Button-1>",self.pointer)
+        bottom=tk.Frame(self.root,bg=BG); bottom.pack(fill="x",padx=20,pady=(0,10))
+        self.info=tk.Label(bottom,text="READY  |  SIX SIMULATION ENGINES  |  LIVE PARAMETERS",bg=BG,fg=MUTED,font=("Consolas",8))
+        self.info.pack(side="left")
+        tk.Label(bottom,text="PYTHON 3  •  TKINTER  •  NUMERICAL SIMULATION",bg=BG,fg="#52627e",font=("Consolas",8)).pack(side="right")
 
-    def _seed_stars(self) -> None:
-        self.stars = [(random.random(), random.random(), random.uniform(.5,1.8), random.uniform(0,TAU)) for _ in range(125)]
-
-    def _seed_particles(self, count: int) -> None:
-        self.particles = []
-        for _ in range(count):
-            angle, speed = random.uniform(0,TAU), random.uniform(.25,1.7)
-            self.particles.append(Particle(random.uniform(0,self.width), random.uniform(0,self.height),
-                math.cos(angle)*speed, math.sin(angle)*speed, random.uniform(1.2,3.8), random.random()))
-
-    def resize(self, event: tk.Event) -> None:
-        self.width, self.height = max(1,event.width), max(1,event.height)
-        self.center_x, self.center_y = self.width/2, self.height/2
-
-    def set_mode(self, mode: int) -> None:
-        self.mode = mode
-        self.fireworks.clear()
-        self.particles.clear()
-        if mode in (1,4):
-            self._seed_particles(145 if mode == 1 else 95)
-
-    def toggle_pause(self, _event=None) -> None:
-        self.paused = not self.paused
-
-    def regenerate(self, _event=None) -> None:
-        self._seed_stars()
-        self._seed_particles(145)
-        self.fireworks.clear()
-
-    def clear_effects(self, _event=None) -> None:
-        self.fireworks.clear()
-        self.particles.clear()
-
-    def pointer_firework(self, event: tk.Event) -> None:
-        self._explode(float(event.x), float(event.y), random.random())
-
-    def _explode(self, x: float, y: float, hue: float) -> None:
-        sparks = []
-        for _ in range(random.randint(42,76)):
-            angle, speed = random.uniform(0,TAU), random.uniform(1.1,5.2)
-            sparks.append(Particle(x,y,math.cos(angle)*speed,math.sin(angle)*speed,
-                random.uniform(1.1,3.0),(hue+random.uniform(-.08,.08))%1,random.uniform(.75,1)))
-        self.fireworks.append(sparks)
-
-    def draw_background(self, elapsed: float) -> None:
-        c = self.canvas
-        c.delete("all")
-        c.create_rectangle(0,0,self.width,self.height,fill=BG,outline="")
-        for xr,yr,radius,phase in self.stars:
-            pulse=.45+.55*abs(math.sin(elapsed*.8+phase))
-            x,y=xr*self.width,yr*self.height
-            r=radius*pulse
-            c.create_oval(x-r,y-r,x+r,y+r,fill="#7184a8",outline="")
-
-    def draw_header(self, fps: float) -> None:
-        c=self.canvas
-        labels={1:"01  PARTICLE FIELD",2:"02  ORBITAL DANCE",3:"03  FIREWORKS",4:"04  FLOW FIELD"}
-        c.create_text(30,25,anchor="nw",text="RANDOM MOTION STUDIO",fill="#e8edff",font=("Segoe UI",16,"bold"))
-        c.create_text(31,52,anchor="nw",text="GENERATIVE ART / PYTHON + TKINTER",fill="#7585a8",font=("Consolas",8))
-        c.create_text(self.width-30,29,anchor="ne",text=labels[self.mode],fill="#91e7ff",font=("Consolas",10,"bold"))
-        c.create_text(self.width-30,50,anchor="ne",text=f"{fps:02.0f} FPS | {len(self.particles):03d} PARTICLES",fill="#7585a8",font=("Consolas",8))
-        c.create_text(self.width/2,self.height-22,text="1-4 SCENES   SPACE PAUSE   R REGENERATE   CLICK FIREWORK   C CLEAR   ESC EXIT",fill="#7785a0",font=("Consolas",8))
-        if self.paused:
-            c.create_text(self.center_x,self.center_y,text="PAUSED",fill="#ffffff",font=("Segoe UI",24,"bold"))
-
-    def update_particle_field(self, dt: float) -> None:
-        for p in self.particles:
-            p.x+=p.vx*dt*60; p.y+=p.vy*dt*60
-            if p.x < -8: p.x=self.width+8
-            if p.x > self.width+8: p.x=-8
-            if p.y < -8: p.y=self.height+8
-            if p.y > self.height+8: p.y=-8
-        for i,a in enumerate(self.particles):
-            for b in self.particles[i+1:]:
-                dx,dy=a.x-b.x,a.y-b.y
-                d2=dx*dx+dy*dy
-                if d2 < 105*105:
-                    distance=math.sqrt(d2); alpha=1-distance/105
-                    color=hue_color((a.hue+b.hue)/2+self.hue_shift,.55,.55+alpha*.35)
-                    self.canvas.create_line(a.x,a.y,b.x,b.y,fill=color,width=max(1,alpha*1.3))
-        for p in self.particles:
-            r=p.radius
-            self.canvas.create_oval(p.x-r,p.y-r,p.x+r,p.y+r,fill=hue_color(p.hue+self.hue_shift),outline="")
-
-    def update_orbits(self, elapsed: float) -> None:
-        cx,cy=self.center_x,self.center_y
-        scale=min(self.width,self.height)*.34
-        for factor in (1,.68,.36):
-            r=scale*factor
-            self.canvas.create_oval(cx-r,cy-r,cx+r,cy+r,outline="#24304a")
-        self.canvas.create_oval(cx-8,cy-8,cx+8,cy+8,fill="#f6d98b",outline="")
-        for i in range(13):
-            orbit=.18+(i%5)*.17
-            speed=(.25+(i%4)*.11)*(1 if i%2 else -1)
-            angle=elapsed*speed+i*1.71
-            x=cx+math.cos(angle)*scale*orbit
-            y=cy+math.sin(angle)*scale*orbit*(.58+(i%3)*.12)
-            r=2.5+(i%4)*1.2
-            color=hue_color(i/13+self.hue_shift,.62,1)
-            self.canvas.create_line(cx,cy,x,y,fill="#1c2940")
-            self.canvas.create_oval(x-r-5,y-r-5,x+r+5,y+r+5,outline="#25344d")
-            self.canvas.create_oval(x-r,y-r,x+r,y+r,fill=color,outline="")
-
-    def update_fireworks(self, dt: float) -> None:
-        if random.random()<.045 and len(self.fireworks)<5:
-            self._explode(random.uniform(self.width*.12,self.width*.88),
-                random.uniform(self.height*.16,self.height*.68),random.random())
+    def _label(self,parent,text):
+        tk.Label(parent,text=text,bg=PANEL,fg=MUTED,font=("Consolas",8,"bold")).pack(anchor="w",padx=16,pady=(8,0))
+    def _count_changed(self,v):
+        self.count_text.config(text=str(int(float(v))))
+    def _speed_changed(self,v):
+        self.speed_text.config(text=f"{float(v):.2f}×")
+    def _bind(self):
+        self.root.bind("<space>",lambda e:self.toggle()); self.root.bind("r",lambda e:self._seed())
+        for i in range(1,7): self.root.bind(str(i),lambda e,n=i:self.choose(n))
+        self.root.bind("<Escape>",lambda e:self.close())
+    def resize(self,e):
+        self.w=max(1,e.width); self.h=max(1,e.height)
+        if self.trails.get(): self.canvas.delete("all")
+    def choose(self,n):
+        self.mode.set(SCENES[n-1]); self._seed()
+    def _seed(self):
+        self.dots=[]; self.sparks=[]; self.canvas.delete("all")
+        for _ in range(self.count.get()):
+            a=random.random()*TAU; v=random.uniform(.3,1.7)
+            self.dots.append(Dot(random.uniform(0,self.w),random.uniform(0,self.h),math.cos(a)*v,math.sin(a)*v,random.random(),1,random.uniform(1.3,3)))
+        self.status.config(text="SCENE RESET")
+    def randomise(self):
+        self.hue=random.random(); self._seed()
+    def toggle(self):
+        self.paused=not self.paused; self.status.config(text="PAUSED" if self.paused else "RUNNING")
+    def pointer(self,e):
+        if self.mode.get()=="Fireworks Lab": self._burst(e.x,e.y)
+        else:
+            for p in self.dots:
+                dx=p.x-e.x; dy=p.y-e.y; d=max(20,math.hypot(dx,dy))
+                if d<180: p.vx+=dx/d*3; p.vy+=dy/d*3
+    def _burst(self,x,y):
+        group=[]
+        for _ in range(85):
+            a=random.random()*TAU; v=random.uniform(1,6)
+            group.append(Dot(x,y,math.cos(a)*v,math.sin(a)*v,random.random(),1,random.uniform(1,3)))
+        self.sparks.append(group)
+    def _hue(self,i=0):
+        pal=self.palette.get()
+        if pal=="Ember": return (0.02+i*.0008+self.hue)%1
+        if pal=="Ice": return (.48+i*.0006+self.hue)%1
+        if pal=="Spectrum": return (i*.013+self.hue)%1
+        return (.34+i*.001+self.hue)%1
+    def _draw_dot(self,p,r=None):
+        size=p.size if r is None else r
+        c=colour(self._hue(p.hue),.78,max(.2,p.life))
+        self.canvas.create_oval(p.x-size,p.y-size,p.x+size,p.y+size,fill=c,outline="")
+    def _step_network(self,dt):
+        for p in self.dots:
+            p.x=(p.x+p.vx*dt*65)%self.w; p.y=(p.y+p.vy*dt*65)%self.h
+        limit=125
+        for i,a in enumerate(self.dots):
+            for b in self.dots[i+1:]:
+                d=math.hypot(a.x-b.x,a.y-b.y)
+                if d<limit:
+                    self.canvas.create_line(a.x,a.y,b.x,b.y,fill=colour(self._hue((a.hue+b.hue)/2),.5,.25+.45*(1-d/limit)))
+            self._draw_dot(a)
+    def _step_orbits(self,t):
+        cx,cy=self.w/2,self.h/2; scale=min(self.w,self.h)*.39
+        for n in range(1,6):
+            r=scale*n/5
+            self.canvas.create_oval(cx-r,cy-r*.72,cx+r,cy+r*.72,outline="#25344e")
+        self.canvas.create_oval(cx-8,cy-8,cx+8,cy+8,fill="#ffe5a3",outline="")
+        for i in range(18):
+            a=t*(.2+i*.025)*(-1 if i%2 else 1)+i*1.7; r=scale*(.12+(i%6)*.15)
+            x=cx+math.cos(a)*r; y=cy+math.sin(a)*r*.72
+            self.canvas.create_line(cx,cy,x,y,fill="#1c2b42")
+            self.canvas.create_oval(x-4,y-4,x+4,y+4,fill=colour(self._hue(i/18)),outline="")
+    def _step_fireworks(self,dt):
+        if random.random()<.035 and len(self.sparks)<6: self._burst(random.randint(40,self.w-40),random.randint(40,max(41,self.h-40)))
         alive=[]
-        for sparks in self.fireworks:
-            for p in sparks:
-                p.x+=p.vx*dt*60; p.y+=p.vy*dt*60
-                p.vy+=.045*dt*60; p.vx*=.992; p.vy*=.992; p.life-=dt*.48
-                if p.life>0:
-                    r=p.radius*max(.25,p.life)
-                    self.canvas.create_oval(p.x-r,p.y-r,p.x+r,p.y+r,
-                        fill=hue_color(p.hue+self.hue_shift,.72,p.life),outline="")
-            sparks=[p for p in sparks if p.life>0]
-            if sparks: alive.append(sparks)
-        self.fireworks=alive
-
-    def update_flow_field(self, dt: float, elapsed: float) -> None:
-        for p in self.particles:
-            angle=(math.sin(p.x*.004+elapsed*.55)+math.cos(p.y*.005-elapsed*.42)+math.sin((p.x+p.y)*.002))*1.7
-            p.vx+=(math.cos(angle)-p.vx)*.035
-            p.vy+=(math.sin(angle)-p.vy)*.035
-            ox,oy=p.x,p.y
-            p.x+=p.vx*dt*90; p.y+=p.vy*dt*90
-            if not (0<=p.x<=self.width and 0<=p.y<=self.height):
-                p.x=random.uniform(0,self.width); p.y=random.uniform(0,self.height)
-            self.canvas.create_line(ox,oy,p.x,p.y,fill=hue_color(p.hue+self.hue_shift,.68,.88),width=1.2)
-
-    def animate(self) -> None:
+        for group in self.sparks:
+            for p in group:
+                p.x+=p.vx*dt*60; p.y+=p.vy*dt*60; p.vy+=.12*dt*60; p.life-=dt*.55
+                if p.life>0: self._draw_dot(p)
+            group=[p for p in group if p.life>0]
+            if group: alive.append(group)
+        self.sparks=alive
+    def _step_flow(self,dt,t):
+        for p in self.dots:
+            a=(math.sin(p.x*.005+t*.4)+math.cos(p.y*.006-t*.3)+math.sin((p.x+p.y)*.002))*1.8
+            p.vx+=(math.cos(a)-p.vx)*.04; p.vy+=(math.sin(a)-p.vy)*.04
+            ox,oy=p.x,p.y; p.x+=p.vx*dt*85; p.y+=p.vy*dt*85
+            if not (0<=p.x<self.w and 0<=p.y<self.h): p.x=random.random()*self.w; p.y=random.random()*self.h
+            self.canvas.create_line(ox,oy,p.x,p.y,fill=colour(self._hue(p.hue),.7,.8),width=1.2)
+    def _step_boids(self,dt):
+        # Local alignment and separation; bounded neighbour checks keep this lightweight.
+        snapshot=[(p.x,p.y,p.vx,p.vy) for p in self.dots]
+        for i,p in enumerate(self.dots):
+            near=[q for j,q in enumerate(snapshot) if i!=j and (q[0]-p.x)**2+(q[1]-p.y)**2<85**2]
+            if near:
+                avx=sum(q[2] for q in near)/len(near); avy=sum(q[3] for q in near)/len(near)
+                sx=sum(p.x-q[0] for q in near); sy=sum(p.y-q[1] for q in near)
+                p.vx+=(avx-p.vx)*.018+sx*.000015; p.vy+=(avy-p.vy)*.018+sy*.000015
+            mag=max(.45,math.hypot(p.vx,p.vy)); p.vx=p.vx/mag*1.5; p.vy=p.vy/mag*1.5
+            p.x=(p.x+p.vx*dt*65)%self.w; p.y=(p.y+p.vy*dt*65)%self.h
+            self.canvas.create_line(p.x-p.vx*5,p.y-p.vy*5,p.x+p.vx*3,p.y+p.vy*3,fill=colour(self._hue(p.hue)),width=2)
+    def _step_waves(self,t):
+        self.canvas.create_line(0,self.h/2,self.w,self.h/2,fill="#23344f")
+        for i in range(5):
+            pts=[]
+            for x in range(0,self.w+5,5):
+                y=self.h/2+math.sin(x*.012+t*(.7+i*.13)+i)*self.h*(.06+i*.025)+math.sin(x*.025-t*.8+i)*18
+                pts.extend((x,y))
+            self.canvas.create_line(*pts,fill=colour(self._hue(i/5),.75,.9),width=2,smooth=True)
+    def tick(self):
         if not self.running: return
-        now=time.perf_counter()
-        dt=min(now-self.last_time,.04)
-        self.last_time=now
-        elapsed=now-self.start_time
+        now=time.perf_counter(); dt=min(now-self.last,.04); self.last=now; t=now-self.started
+        self.frames+=1
+        if self.frames%15==0: self.fps=1/max(dt,.001)
         if not self.paused:
-            self.hue_shift=(self.hue_shift+dt*.035)%1
-            self.draw_background(elapsed)
-            if self.mode==1: self.update_particle_field(dt)
-            elif self.mode==2: self.update_orbits(elapsed)
-            elif self.mode==3: self.update_fireworks(dt)
-            elif self.mode==4: self.update_flow_field(dt,elapsed)
-        self.draw_header(1/dt if dt>0 else 0)
-        self.root.after(16,self.animate)
+            if (not self.trails.get()) or (self.frames % 45 == 0): self.canvas.delete("all")
+            self.hue=(self.hue+dt*.025)%1
+            mode=self.mode.get(); scale=dt*self.speed.get()
+            if mode=="Particle Network": self._step_network(scale)
+            elif mode=="Orbital System": self._step_orbits(t*self.speed.get())
+            elif mode=="Fireworks Lab": self._step_fireworks(scale)
+            elif mode=="Flow Field": self._step_flow(scale,t*self.speed.get())
+            elif mode=="Boids Flocking": self._step_boids(scale)
+            else: self._step_waves(t*self.speed.get())
+        self.canvas.create_rectangle(8,8,230,42,fill="#0a1220",outline="#23344d")
+        self.canvas.create_text(18,16,anchor="nw",text=self.mode.get().upper(),fill=TEXT,font=("Consolas",9,"bold"))
+        self.canvas.create_text(218,29,anchor="se",text=f"{self.fps:.0f} FPS  |  {len(self.dots)} AGENTS",fill=MUTED,font=("Consolas",8))
+        self.info.config(text=f"{'PAUSED' if self.paused else 'LIVE'}  |  {self.mode.get()}  |  SPEED {self.speed.get():.2f}×  |  {self.palette.get()} PALETTE")
+        self.root.after(16,self.tick)
+    def export(self):
+        path=filedialog.asksaveasfilename(defaultextension=".ps",filetypes=[("PostScript frame","*.ps")],initialfile="motionlab-frame.ps")
+        if path:
+            try: self.canvas.postscript(file=path,colormode="color")
+            except Exception as e: messagebox.showerror("Export failed",str(e))
+    def save_preset(self):
+        path=filedialog.asksaveasfilename(defaultextension=".json",filetypes=[("MotionLab preset","*.json")],initialfile="motionlab-preset.json")
+        if path:
+            data={"scene":self.mode.get(),"particle_count":self.count.get(),"speed":self.speed.get(),"palette":self.palette.get(),"trails":self.trails.get()}
+            Path(path).write_text(json.dumps(data,indent=2),encoding="utf-8")
+            self.status.config(text="PRESET SAVED")
+    def load_preset(self):
+        path=filedialog.askopenfilename(filetypes=[("MotionLab preset","*.json")])
+        if path:
+            try:
+                data=json.loads(Path(path).read_text(encoding="utf-8"))
+                self.mode.set(data.get("scene",SCENES[0])); self.count.set(max(20,min(260,int(data.get("particle_count",115)))))
+                self.speed.set(max(.2,min(2.5,float(data.get("speed",1)))))
+                self.palette.set(data.get("palette","Aurora")); self.trails.set(bool(data.get("trails",True)))
+                self._count_changed(self.count.get()); self._speed_changed(self.speed.get()); self._seed()
+                self.status.config(text="PRESET LOADED")
+            except Exception as e: messagebox.showerror("Invalid preset",str(e))
+    def close(self):
+        self.running=False; self.root.destroy()
 
-    def close(self) -> None:
-        self.running=False
-        self.root.destroy()
-
-def main() -> None:
-    root=tk.Tk()
-    RandomMotionStudio(root)
-    root.mainloop()
-
-if __name__=="__main__":
-    main()
+def main():
+    root=tk.Tk(); MotionLab(root); root.mainloop()
+if __name__=="__main__": main()
