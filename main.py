@@ -28,6 +28,8 @@ class MotionLab:
         self.w=900; self.h=700; self.dots=[]; self.sparks=[]; self.stars=[]; self.gravity_center=(450,350); self.hue=0
         self.camera_yaw=0.0; self.camera_pitch=0.0; self.camera_x=0.0; self.camera_y=0.0
         self.auto_rotate=tk.BooleanVar(value=False); self.drag_origin=None
+        self.shape_type=tk.StringVar(value="Cube"); self.place_shapes=tk.BooleanVar(value=False)
+        self.objects=[]
         self.started=time.perf_counter(); self.last=self.started; self.frames=0; self.fps=0
         self._build_ui(); self._seed(); self._bind()
         root.protocol("WM_DELETE_WINDOW",self.close); self.tick()
@@ -46,6 +48,11 @@ class MotionLab:
         camera=tk.Frame(side,bg=PANEL); camera.pack(fill="x",padx=14,pady=(0,8))
         tk.Checkbutton(camera,text="Auto-rotate 3D camera",variable=self.auto_rotate,bg=PANEL,fg=TEXT,selectcolor="#263650",activebackground=PANEL,activeforeground=TEXT).pack(anchor="w")
         tk.Button(camera,text="RESET 3D CAMERA",command=self.reset_camera,bg="#263650",fg=TEXT,relief="flat",bd=0,pady=6).pack(fill="x",pady=(4,0))
+        self._label(side,"OBJECTS & SHAPES")
+        ttk.Combobox(side,textvariable=self.shape_type,values=("Cube","Sphere","Circle","Square","Triangle","Pentagon","Hexagon","Star","Diamond"),state="readonly").pack(fill="x",padx=14,pady=(0,5))
+        tk.Checkbutton(side,text="Place shapes with canvas click",variable=self.place_shapes,bg=PANEL,fg=TEXT,selectcolor="#263650",activebackground=PANEL,activeforeground=TEXT).pack(anchor="w",padx=14,pady=2)
+        tk.Button(side,text="＋  ADD SHAPE AT CENTRE",command=self.add_shape_center,bg="#263650",fg=TEXT,relief="flat",bd=0,pady=6).pack(fill="x",padx=14,pady=(3,4))
+        tk.Button(side,text="CLEAR ALL SHAPES",command=self.clear_shapes,bg="#263650",fg=TEXT,relief="flat",bd=0,pady=6).pack(fill="x",padx=14,pady=(0,8))
         self._label(side,"PARTICLE COUNT")
         self.count_text=tk.Label(side,text=str(self.count.get()),bg=PANEL,fg="#8ee8ff",font=("Consolas",10))
         self.count_text.pack(anchor="e",padx=16)
@@ -114,6 +121,7 @@ class MotionLab:
         self.paused=not self.paused; self.status.config(text="PAUSED" if self.paused else "RUNNING")
     def canvas_press(self,e):
         if self.mode.get()=="3D Starfield": self.drag_origin=(e.x,e.y)
+        elif self.place_shapes.get(): self.add_shape(e.x,e.y)
         else: self.pointer(e)
     def canvas_release(self,e):
         self.drag_origin=None
@@ -125,6 +133,42 @@ class MotionLab:
     def reset_camera(self):
         self.camera_yaw=0.0; self.camera_pitch=0.0; self.camera_x=0.0; self.camera_y=0.0
         self.status.config(text="3D CAMERA RESET")
+    def add_shape(self,x,y):
+        self.objects.append({"kind":self.shape_type.get(),"x":float(x),"y":float(y),"size":random.randint(24,43),"angle":random.random()*TAU,"spin":random.choice((-.55,-.3,.3,.55)),"hue":random.random()})
+        self.status.config(text=f"{self.shape_type.get().upper()} ADDED")
+    def add_shape_center(self):
+        self.add_shape(self.w/2,self.h/2)
+    def clear_shapes(self):
+        self.objects.clear(); self.status.config(text="SHAPES CLEARED")
+    def _draw_objects(self,dt):
+        for obj in self.objects:
+            obj["angle"]+=obj["spin"]*dt
+            x,y,s,a=obj["x"],obj["y"],obj["size"],obj["angle"]
+            c=colour(self._hue(obj["hue"]),.72,.95); kind=obj["kind"]
+            if kind=="Sphere":
+                self.canvas.create_oval(x-s,y-s,x+s,y+s,outline=c,width=2)
+                self.canvas.create_oval(x-s*.62,y-s,x+s*.62,y+s,outline=c,width=1)
+                self.canvas.create_arc(x-s,y-s*.42,x+s,y+s*.42,start=0,extent=180,style="arc",outline=c,width=1)
+                self.canvas.create_arc(x-s,y-s*.42,x+s,y+s*.42,start=180,extent=180,style="arc",outline=c,width=1)
+                continue
+            if kind=="Cube":
+                front=[]; back=[]
+                for i in range(4):
+                    q=a+i*math.pi/2
+                    front.append((x+math.cos(q)*s*.62,y+math.sin(q)*s*.62))
+                    back.append((x+math.cos(q+.48)*s*.62,y+math.sin(q+.48)*s*.62-s*.45))
+                for pts in (front,back):
+                    self.canvas.create_polygon(*[v for p in pts for v in p],outline=c,fill="",width=2)
+                for p1,p2 in zip(front,back): self.canvas.create_line(*p1,*p2,fill=c,width=2)
+                continue
+            n={"Circle":48,"Square":4,"Triangle":3,"Pentagon":5,"Hexagon":6,"Star":10,"Diamond":4}.get(kind,6)
+            pts=[]
+            for i in range(n):
+                radius=s*(.48 if kind=="Star" and i%2 else 1)
+                q=a+i*TAU/n-math.pi/2
+                pts.extend((x+math.cos(q)*radius,y+math.sin(q)*radius))
+            if kind=="Circle": self.canvas.create_oval(x-s,y-s,x+s,y+s,outline=c,width=2)
+            else: self.canvas.create_polygon(*pts,outline=c,fill="",width=2)
     def pointer(self,e):
         if self.mode.get()=="3D Starfield": return
         if self.mode.get()=="Fireworks Lab": self._burst(e.x,e.y)
@@ -260,6 +304,7 @@ class MotionLab:
             elif mode=="Gravity Sandbox": self._step_gravity(scale)
             elif mode=="3D Starfield": self._step_starfield(scale)
             else: self._step_waves(t*self.speed.get())
+        self._draw_objects(scale if not self.paused else 0)
         self.canvas.create_rectangle(8,8,230,42,fill="#0a1220",outline="#23344d")
         self.canvas.create_text(18,16,anchor="nw",text=self.mode.get().upper(),fill=TEXT,font=("Consolas",9,"bold"))
         self.canvas.create_text(218,29,anchor="se",text=f"{self.fps:.0f} FPS  |  {len(self.dots)} AGENTS",fill=MUTED,font=("Consolas",8))
