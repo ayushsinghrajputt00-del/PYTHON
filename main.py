@@ -49,7 +49,7 @@ class MotionLab:
         tk.Checkbutton(camera,text="Auto-rotate 3D camera",variable=self.auto_rotate,bg=PANEL,fg=TEXT,selectcolor="#263650",activebackground=PANEL,activeforeground=TEXT).pack(anchor="w")
         tk.Button(camera,text="RESET 3D CAMERA",command=self.reset_camera,bg="#263650",fg=TEXT,relief="flat",bd=0,pady=6).pack(fill="x",pady=(4,0))
         self._label(side,"OBJECTS & SHAPES")
-        ttk.Combobox(side,textvariable=self.shape_type,values=("Cube","Sphere","Circle","Square","Triangle","Pentagon","Hexagon","Star","Diamond"),state="readonly").pack(fill="x",padx=14,pady=(0,5))
+        ttk.Combobox(side,textvariable=self.shape_type,values=("Cube","Sphere","Pyramid","Cone","Cylinder","Torus","Tetrahedron","Octahedron"),state="readonly").pack(fill="x",padx=14,pady=(0,5))
         tk.Checkbutton(side,text="Place shapes with canvas click",variable=self.place_shapes,bg=PANEL,fg=TEXT,selectcolor="#263650",activebackground=PANEL,activeforeground=TEXT).pack(anchor="w",padx=14,pady=2)
         tk.Button(side,text="＋  ADD SHAPE AT CENTRE",command=self.add_shape_center,bg="#263650",fg=TEXT,relief="flat",bd=0,pady=6).pack(fill="x",padx=14,pady=(3,4))
         tk.Button(side,text="CLEAR ALL SHAPES",command=self.clear_shapes,bg="#263650",fg=TEXT,relief="flat",bd=0,pady=6).pack(fill="x",padx=14,pady=(0,8))
@@ -140,35 +140,78 @@ class MotionLab:
         self.add_shape(self.w/2,self.h/2)
     def clear_shapes(self):
         self.objects.clear(); self.status.config(text="SHAPES CLEARED")
+    def _shape_mesh(self,kind):
+        v=[]; f=[]; n=12
+        if kind=="Cube":
+            v=[(x,y,z) for z in (-1,1) for y in (-1,1) for x in (-1,1)]
+            f=[(0,1,3,2),(4,6,7,5),(0,4,5,1),(2,3,7,6),(0,2,6,4),(1,5,7,3)]
+        elif kind=="Pyramid":
+            v=[(-1,-.8,-1),(1,-.8,-1),(1,-.8,1),(-1,-.8,1),(0,1.25,0)]
+            f=[(0,3,2,1),(0,1,4),(1,2,4),(2,3,4),(3,0,4)]
+        elif kind=="Tetrahedron":
+            v=[(0,1.2,0),(-1,-.7,-.8),(1,-.7,-.8),(0,-.7,1)]
+            f=[(0,1,2),(0,2,3),(0,3,1),(1,3,2)]
+        elif kind=="Octahedron":
+            v=[(0,1.25,0),(0,-1.25,0),(-1,0,0),(1,0,0),(0,0,-1),(0,0,1)]
+            f=[(0,2,4),(0,4,3),(0,3,5),(0,5,2),(1,4,2),(1,3,4),(1,5,3),(1,2,5)]
+        elif kind in ("Cone","Cylinder"):
+            for i in range(n):
+                q=TAU*i/n; v.append((math.cos(q),-.9,math.sin(q)))
+            if kind=="Cone":
+                v.append((0,1.2,0)); f.append(tuple(reversed(range(n))))
+                f.extend((i,(i+1)%n,n) for i in range(n))
+            else:
+                v.extend((math.cos(TAU*i/n),.9,math.sin(TAU*i/n)) for i in range(n))
+                f.append(tuple(range(n))); f.append(tuple(range(n,2*n)))
+                f.extend((i,(i+1)%n,(i+1)%n+n,i+n) for i in range(n))
+        elif kind=="Sphere":
+            rings=8; seg=12
+            for j in range(rings+1):
+                lat=-math.pi/2+math.pi*j/rings
+                for i in range(seg):
+                    lon=TAU*i/seg
+                    v.append((math.cos(lat)*math.cos(lon),math.sin(lat),math.cos(lat)*math.sin(lon)))
+            for j in range(rings):
+                for i in range(seg):
+                    a=j*seg+i; b=j*seg+(i+1)%seg
+                    f.append((a,b,b+seg,a+seg))
+        elif kind=="Torus":
+            rings=12; sides=7
+            for i in range(rings):
+                u=TAU*i/rings
+                for j in range(sides):
+                    w=TAU*j/sides; r=.68+.28*math.cos(w)
+                    v.append((r*math.cos(u),.28*math.sin(w),r*math.sin(u)))
+            for i in range(rings):
+                for j in range(sides):
+                    a=i*sides+j; b=i*sides+(j+1)%sides
+                    f.append((a,b,((i+1)%rings)*sides+(j+1)%sides,((i+1)%rings)*sides+j))
+        return v,f
+
     def _draw_objects(self,dt):
         for obj in self.objects:
             obj["angle"]+=obj["spin"]*dt
             x,y,s,a=obj["x"],obj["y"],obj["size"],obj["angle"]
-            c=colour(self._hue(obj["hue"]),.72,.95); kind=obj["kind"]
-            if kind=="Sphere":
-                self.canvas.create_oval(x-s,y-s,x+s,y+s,outline=c,width=2)
-                self.canvas.create_oval(x-s*.62,y-s,x+s*.62,y+s,outline=c,width=1)
-                self.canvas.create_arc(x-s,y-s*.42,x+s,y+s*.42,start=0,extent=180,style="arc",outline=c,width=1)
-                self.canvas.create_arc(x-s,y-s*.42,x+s,y+s*.42,start=180,extent=180,style="arc",outline=c,width=1)
-                continue
-            if kind=="Cube":
-                front=[]; back=[]
-                for i in range(4):
-                    q=a+i*math.pi/2
-                    front.append((x+math.cos(q)*s*.62,y+math.sin(q)*s*.62))
-                    back.append((x+math.cos(q+.48)*s*.62,y+math.sin(q+.48)*s*.62-s*.45))
-                for pts in (front,back):
-                    self.canvas.create_polygon(*[v for p in pts for v in p],outline=c,fill="",width=2)
-                for p1,p2 in zip(front,back): self.canvas.create_line(*p1,*p2,fill=c,width=2)
-                continue
-            n={"Circle":48,"Square":4,"Triangle":3,"Pentagon":5,"Hexagon":6,"Star":10,"Diamond":4}.get(kind,6)
-            pts=[]
-            for i in range(n):
-                radius=s*(.48 if kind=="Star" and i%2 else 1)
-                q=a+i*TAU/n-math.pi/2
-                pts.extend((x+math.cos(q)*radius,y+math.sin(q)*radius))
-            if kind=="Circle": self.canvas.create_oval(x-s,y-s,x+s,y+s,outline=c,width=2)
-            else: self.canvas.create_polygon(*pts,outline=c,fill="",width=2)
+            kind=obj["kind"]; verts,faces=self._shape_mesh(kind)
+            ca,sa=math.cos(a),math.sin(a); cb,sb=math.cos(a*.63),math.sin(a*.63)
+            projected=[]
+            for px,py,pz in verts:
+                rx=px*ca-pz*sa; rz=px*sa+pz*ca
+                ry=py*cb-rz*sb; rz2=py*sb+rz*cb
+                depth=4.2-rz2
+                k=3.5/max(1.5,depth)
+                projected.append((x+rx*s*k,y-ry*s*k,rz2))
+            base=self._hue(obj["hue"])
+            ordered=[]
+            for face in faces:
+                pts=[projected[i] for i in face]
+                depth=sum(p[2] for p in pts)/len(pts)
+                ordered.append((depth,pts))
+            for depth,pts in sorted(ordered,key=lambda q:q[0]):
+                light=max(.35,min(1.0,.68+depth*.18))
+                fill=colour(base,.76,light)
+                coords=[v for p in pts for v in p[:2]]
+                self.canvas.create_polygon(*coords,fill=fill,outline=colour(base,.5,1),width=1.2)
     def pointer(self,e):
         if self.mode.get()=="3D Starfield": return
         if self.mode.get()=="Fireworks Lab": self._burst(e.x,e.y)
