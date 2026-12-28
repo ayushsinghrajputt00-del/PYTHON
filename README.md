@@ -1,6 +1,6 @@
 # MotionLab Pro
 
-An interactive generative-art and numerical simulation studio built with Python and Tkinter. MotionLab Pro includes six live simulation engines and a desktop control deck.
+An interactive generative-art and numerical simulation studio built with Python and Tkinter. MotionLab Pro includes eight live simulation engines and a desktop control deck.
 
 ## Simulation engines
 | Mode | What it demonstrates |
@@ -11,13 +11,15 @@ An interactive generative-art and numerical simulation studio built with Python 
 | Flow Field | Trigonometric vector fields and continuous particle advection |
 | Boids Flocking | Local-neighbour alignment, cohesion-like motion and separation |
 | Wave Interference | Superposition-style animated sine waves |
+| Gravity Sandbox | Interactive central gravity well, orbital velocity and boundary collisions |
+| 3D Starfield | Perspective projection and depth-based star movement |
 
 ## Live controls
-- Change simulation mode from the control deck or press 1–6.
+- Change simulation mode from the control deck or press 1–8.
 - Adjust particle count and simulation speed while the app is running.
 - Switch between Aurora, Spectrum, Ember and Ice palettes.
 - Toggle persistent trails.
-- Click the simulation area to add a burst in Fireworks Lab or apply an impulse to agents in other modes.
+- Click the simulation area to add a burst in Fireworks Lab, move the gravity well in Gravity Sandbox, or apply an impulse in other modes.
 - Pause/resume, rebuild, and randomise the scene.
 - Save and load settings as portable JSON presets.
 - Export the current canvas frame as a PostScript (.ps) image.
